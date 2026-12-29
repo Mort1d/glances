@@ -221,6 +221,6 @@ def is_expected(buffer):
             process.UniqueProcessId == pid and all(thread.ClientId[0] == pid for thread in threads)
             for process, threads in read_processes(buffer)
         )
-    except ValueError:
+    except (OverflowError, ValueError):
         # Out of the buffer
         return False
