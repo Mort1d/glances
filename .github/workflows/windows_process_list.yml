@@ -1,0 +1,63 @@
+name: windows process list
+
+on:
+  push:
+    branches: [ci-windows-process-list]
+
+permissions:
+  contents: read
+
+jobs:
+  stats:
+    name: ${{ matrix.os }}, Python ${{ matrix.python }} ${{ matrix.arch }}, ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, python: '3.11', arch: x64, name: psutil 7.2.2, psutil: psutil==7.2.2 }
+          - { os: windows-2025, python: '3.14', arch: x64, name: psutil 7.2.2, psutil: psutil==7.2.2 }
+          - { os: windows-11-arm, python: '3.13', arch: arm64, name: psutil 7.2.2, psutil: psutil==7.2.2 }
+          - { os: windows-2022, python: '3.13', arch: x86, name: psutil 7.2.2, psutil: psutil==7.2.2 }
+          - { os: windows-2025, python: '3.13', arch: x64, name: psutil 8 (master), psutil: 'git+https://github.com/giampaolo/psutil@6cd3813ef66d6f71b7cad24f8d2a731b5a2ee50c' }
+          - { os: windows-11-arm, python: '3.14', arch: arm64, name: psutil 8 (master), psutil: 'git+https://github.com/giampaolo/psutil@6cd3813ef66d6f71b7cad24f8d2a731b5a2ee50c' }
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: nicolargo/glances
+          ref: 61ab3c08de42857c18c29a4cb6ce1bb65d64b63f
+          path: develop
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: ${{ matrix.arch }}
+      - run: python -m pip install "${{ matrix.psutil }}" requests jinja2 pytest pytest-asyncio
+      - name: Tests
+        run: python -m pytest tests/test_processes_windows.py -v
+      - name: All the processes against psutil
+        env: { PYTHONPATH: . }
+        run: python ci-checks/compare.py
+      - name: Refresh on develop
+        env: { PYTHONPATH: develop }
+        run: python ci-checks/refresh.py
+      - name: Refresh with the change
+        env: { PYTHONPATH: . }
+        run: python ci-checks/refresh.py
+
+  suite:
+    name: all the tests, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: '3.14'
+      - run: python -m pip install ".[all]" pytest pytest-asyncio docutils
+      - run: python -m pytest tests/
