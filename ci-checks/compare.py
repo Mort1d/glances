@@ -81,6 +81,13 @@ for attr, field in [('num_threads', None), ('memory_percent', None)] + [
     bad = [pid for pid in moved if not again(pid, attr, field) and not (pid == os.getpid() and attr.startswith('memory'))]
     never += [(pid, attr, field) for pid in bad]
     print(f'{attr + ("." + field if field else ""):34s} compared {len(common)}, moved during the test {len(moved)}, still different when read again {len(bad)}')
+    for pid in bad:
+        get = (lambda stat: getattr(stat, field)) if field else (lambda stat: stat)
+        name = processes[pid].name()
+        for _ in range(4):
+            x, y, z = get(getattr(processes[pid], attr)()), get(table.read([attr])[pid][attr]), get(getattr(processes[pid], attr)())
+            print(f'    {name} ({pid}): psutil {x}, table {y}, psutil {z}, table - psutil {y - z}')
+            time.sleep(0.2)
 close = sum(abs(stats[pid]['cpu_percent'] - before[pid]['cpu_percent']) <= 5 for pid in common if pid)
 print(f'cpu_percent: within 5 points of psutil for {close} of {len(common) - (0 in common)} (not measured over the same interval)')
 stopped.resume()
