@@ -34,8 +34,12 @@ def grab():
     return stats
 
 
-def inside(before, value, after):
-    return min(before, after) - 1e-6 <= value <= max(before, after) + 1e-6
+def inside(before, value, after, error=1e-6):
+    return min(before, after) - error <= value <= max(before, after) + error
+
+
+# psutil 8 rounds memory_percent to 2 decimals
+ERROR = {'memory_percent': 0.0051 if int(psutil.__version__.split('.')[0]) >= 8 else 1e-6}
 
 
 def again(pid, attr, field):
@@ -48,7 +52,7 @@ def again(pid, attr, field):
         try:
             before = get(getattr(processes[pid], attr)())
             value = get(table.read([attr])[pid][attr])
-            if inside(before, value, get(getattr(processes[pid], attr)())):
+            if inside(before, value, get(getattr(processes[pid], attr)()), ERROR.get(attr, 1e-6)):
                 return True
         except (psutil.NoSuchProcess, KeyError):
             return True
@@ -75,16 +79,17 @@ for attr, field in [('num_threads', None), ('memory_percent', None)] + [
     moved = []
     for pid in common:
         x, y, z = (getattr(s[pid][attr], field) if field else s[pid][attr] for s in (before, stats, after))
-        if not inside(x, y, z):
+        if not inside(x, y, z, ERROR.get(attr, 1e-6)):
             moved.append(pid)
     # The memory of this process holds the buffer of the table while it is read
     bad = [pid for pid in moved if not again(pid, attr, field) and not (pid == os.getpid() and attr.startswith('memory'))]
-    never += [(pid, attr, field) for pid in bad]
+    # Without threads: the Secure System. Its memory is not the same for an administrator (GetProcessMemoryInfo)
+    never += [(pid, attr, field) for pid in bad if stats[pid]['num_threads'] or not attr.startswith('memory')]
     print(f'{attr + ("." + field if field else ""):34s} compared {len(common)}, moved during the test {len(moved)}, still different when read again {len(bad)}')
-    for pid in bad:
+    for pid in bad[:3]:
         get = (lambda stat: getattr(stat, field)) if field else (lambda stat: stat)
-        name = processes[pid].name()
-        for _ in range(4):
+        name = processes[pid].name() or 'no name'
+        for _ in range(2):
             x, y, z = get(getattr(processes[pid], attr)()), get(table.read([attr])[pid][attr]), get(getattr(processes[pid], attr)())
             print(f'    {name} ({pid}): psutil {x}, table {y}, psutil {z}, table - psutil {y - z}')
             time.sleep(0.2)
